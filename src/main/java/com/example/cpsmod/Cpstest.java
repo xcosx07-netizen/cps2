@@ -1,30 +1,64 @@
-package com.example.cpsmod;
+package com.example.cpsmod.client;
 
-import net.fabricmc.api.ModInitializer;
-
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
-public class Cpstest implements ModInitializer {
-	public static final String MOD_ID = "cpstest";
+public class CpstestClient implements ClientModInitializer {
+    private static final Deque<Long> clicks = new ArrayDeque<>();
+    private static boolean lastAttackPressed = false;
 
-	// This logger is used to write text to the console and the log file.
-	// It is considered best practice to use your mod id as the logger's name.
-	// That way, it's clear which mod wrote info, warnings, and errors.
-	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+    public static void recordClick() {
+        clicks.addLast(System.currentTimeMillis());
+    }
 
-	@Override
-	public void onInitialize() {
-		// This code runs as soon as Minecraft is in a mod-load-ready state.
-		// However, some things (like resources) may still be uninitialized.
-		// Proceed with mild caution.
+    public static int getRealCps() {
+        long now = System.currentTimeMillis();
+        while (!clicks.isEmpty() && now - clicks.peekFirst() > 1000L) {
+            clicks.removeFirst();
+        }
+        return clicks.size();
+    }
 
-		LOGGER.info("Hello Fabric world!");
-	}
+    @Override
+    public void onInitializeClient() {
+        HudElementRegistry.attachElementBefore(
+                VanillaHudElements.CHAT,
+                Identifier.fromNamespaceAndPath("cpstest", "cps_display"),
+                CpstestClient::extract
+        );
+    }
 
-	public static Identifier id(String path) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, path);
-	}
+    private static void extract(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.player == null || client.options.hideGui) return;
+
+        boolean attackPressed = client.options.keyAttack.isDown();
+        if (attackPressed && !lastAttackPressed) {
+            recordClick();
+        }
+        lastAttackPressed = attackPressed;
+
+        int realCps = getRealCps();
+        String mode;
+        int displayCps;
+
+        if (realCps >= 12) {
+            mode = "Butterfly";
+            displayCps = 15;
+        } else {
+            mode = "Jitter";
+            displayCps = 10;
+        }
+
+        String text = "CPS: " + displayCps + " (" + mode + ")";
+        graphics.text(client.font, text, 10, 10, 0xFFFFFFFF, true);
+    }
 }
